@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react"
-import { ArrowUpRight, ChevronRight } from "lucide-react"
+import { ArrowUpRight, ChartNoAxesColumn, ChevronRight, Film, Telescope } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
-import { better, fits, grid, meets, nameOf, sameSpot, split, unsorted, worth, type Factor, type Source, type Spot, type Thing } from "./learn"
+import { better, examples, fits, grid, meets, nameOf, sameSpot, split, unsorted, worth, type Factor, type Source, type Spot, type Thing } from "./learn"
 import type { Admin } from "./admin"
 import type { Aim, Kpi } from "./kpis"
 import type { Live } from "./live"
@@ -12,6 +12,8 @@ import { Shot } from "./parts"
 import { Results, type Money } from "./results"
 
 type Which = "made" | "found" | "results"
+/** The three layers, named for what is in them and in the order the work goes: what others post, the ads made, how they did. */
+const LAYERS = [["found", "Research", Telescope], ["made", "Creative", Film], ["results", "Results", ChartNoAxesColumn]] as const
 const plural = (n: number, w: string, many = w + "s") => `${n.toLocaleString("en")} ${n === 1 ? w : many}`
 /** Everything known about one client's videos, in one matrix, and whatever is picked in it up close. What we made and what
  *  others post are two sources with groups of their own, so they take turns and are never added up. */
@@ -21,12 +23,12 @@ export function Learning({ client, name, goal, act, onOpen }: { client: string; 
   useEffect(load, [client])
   if (wrong) return <div className="grid flex-1 place-items-center p-5"><div className="flex max-w-sm flex-col items-center gap-3 text-center"><p className="text-lg leading-6">{wrong}</p><Button onClick={load}>Try again</Button></div></div>
   if (!got) return <div aria-busy className="grid flex-1 content-start gap-1.5 px-5 pt-4 max-md:px-3">{Array.from({ length: 5 }, (_, i) => <span key={i} className="starting h-12 rounded-lg bg-muted" />)}</div>
-  const tabs: [Which, string, number][] = [["made", "We made", got.made.things.length], ...(got.found?.things.length ? [["found", "Others did", got.found.things.length] as [Which, string, number]] : []), ["results", "Results", 0]], which = pick ?? (got.made.things.length || !got.found ? "made" : "found"), source = which === "found" ? got.found! : got.made
-  const show = <div role="radiogroup" aria-label="Show" className="flex gap-0.5 self-start rounded-lg bg-muted p-0.5">{tabs.map(([id, name, n]) => <button key={id} type="button" role="radio" aria-checked={which === id} onClick={() => { setPick(id); setAt({}) }} className={cn("flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50", which === id ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>{name}{n > 0 && <span className="font-normal text-muted-foreground tabular-nums">{n}</span>}</button>)}</div>
-  const none = !source.things.length ? "Every video that gets finished lands here, sorted by what it says and how it opens." : ""
+  const count = { found: got.found?.things.length ?? 0, made: got.made.things.length, results: 0 }, which = pick ?? (count.made || !count.found ? "made" : "found"), source = which === "found" ? got.found : got.made
+  const show = <div role="radiogroup" aria-label="Layer" className="flex gap-0.5 self-start rounded-lg bg-muted p-0.5">{LAYERS.map(([id, name, Icon]) => <button key={id} type="button" role="radio" aria-checked={which === id} onClick={() => { setPick(id); setAt({}) }} className={cn("flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50", which === id ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}><Icon aria-hidden className="size-4" />{name}{count[id] > 0 && <span className="font-normal text-muted-foreground tabular-nums">{count[id]}</span>}</button>)}</div>
+  const none = source?.things.length ? "" : which === "found" ? `What similar companies post, sorted by format and style. Nobody has looked into it for ${name} yet.` : "Every video that gets finished lands here, sorted by what it says and how it opens."
   return <div className="quiet flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 pt-1 pb-6 max-md:px-3">{show}
     {which === "results" ? <Results client={client} name={name} made={got.made} goal={goal} act={act} onOpen={onOpen} /> : none ? <p className="mx-auto grid max-w-md flex-1 place-items-center pb-24 text-center text-lg leading-6 text-pretty text-muted-foreground">{none}</p>
-      : <Matrix key={which} source={source} mine={which === "made"} view={views[which] ?? source.view} onView={v => { setViews(x => ({ ...x, [which]: v })); setAt({}) }} at={at} setAt={setAt} onOpen={onOpen} />}</div>
+      : <Matrix key={which} source={source!} mine={which === "made"} view={views[which] ?? source!.view} onView={v => { setViews(x => ({ ...x, [which]: v })); setAt({}) }} at={at} setAt={setAt} onOpen={onOpen} />}</div>
 }
 
 /** how each part did, when the matrix shows results and not how many there are */
@@ -40,13 +42,15 @@ export function Matrix({ source, mine, view, onView, at, setAt, onOpen, by, foot
   return <div className="grid shrink-0 gap-6 lg:min-h-0 lg:flex-1 lg:shrink lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-[minmax(0,1fr)]">
     <section aria-label="Matrix" className="quiet -m-1 min-w-0 overflow-auto p-1"><div className="grid gap-1.5 lg:h-full" style={{ gridTemplateColumns: `repeat(${H},minmax(${H > 1 ? 96 : 140}px,${H > 1 ? "auto" : "168px"})) repeat(${Math.max(1, g.cols.length)},minmax(84px,1fr))`, gridTemplateRows: `auto repeat(${g.rows.length},minmax(52px,1fr))`, maxHeight: 150 + g.rows.length * 104 }}>
       <div className="flex items-end gap-1.5" style={{ gridArea: `1/1/2/${H + 1}` }}><Filter axes={axes} view={view} start={source.view} onView={onView} /><button type="button" aria-pressed={is({})} onClick={() => setAt({})} className="tone h-8 flex-1 rounded-lg px-2.5 text-left text-sm font-medium whitespace-nowrap outline-none focus-visible:ring-3 focus-visible:ring-ring/50">Everything</button></div>
-      {g.column && g.cols.map((v, c) => { const pic = g.seen.find(t => t.at[g.column!.id] === v.id && t.src); return <div key={v.id} className="flex min-w-0 flex-col justify-end gap-1.5" style={{ gridArea: `1/${H + 1 + c}` }}>{pic && <Shot cut={pic} className="h-20 w-full rounded-lg" />}{head(g.column!, v.id, { [g.column!.id]: v.id })}</div> })}
+      {g.column && g.cols.map((v, c) => <div key={v.id} className="grid min-w-0" style={{ gridArea: `1/${H + 1 + c}` }}>{head(g.column!, v.id, { [g.column!.id]: v.id })}</div>)}
       {side}{g.cells.map(c => { const w = by && worth(g.seen.filter(t => fits(t.at, c.at)), by.kpi), said = by ? w ? by.money(by.kpi.say(w.n)) : "" : c.n || "", good = w && !w.thin && by?.goal !== undefined && meets(by.kpi, by.goal, w.n); return <button key={`${c.row},${c.col}`} type="button" data-spot={c.n} aria-label={`${nameOf(c.at, factors)}: ${said || "none"}${w?.thin ? ", too early to tell" : ""}`} title={w?.thin ? "Too early to tell" : undefined} aria-pressed={is(c.at)} onClick={() => see(c.at)} style={{ gridArea: `${2 + c.row}/${H + 1 + c.col}`, background: good ? "color-mix(in oklab, var(--good) 32%, var(--background))" : by ? c.n ? "color-mix(in oklab, var(--foreground) 8%, var(--background))" : undefined : c.n ? `color-mix(in oklab, var(--foreground) ${Math.round(6 + c.n / g.most * 20)}%, var(--background))` : undefined }}
-        className={cn("grid min-w-0 place-items-center rounded-lg text-lg font-semibold tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring", !c.n && "hover:bg-foreground/5", w?.thin && "font-normal text-muted-foreground", Object.keys(at).length > 0 && fits(c.at, at) && "shadow-[inset_0_0_0_2px_var(--muted-foreground)]", is(c.at) && "z-1 shadow-[0_0_0_2px_var(--background),0_0_0_5px_var(--foreground)]")}>{said || <i className="size-1 rounded-full bg-foreground/25" />}</button> })}</div></section>
+        className={cn("relative grid min-w-0 place-items-center rounded-lg text-lg font-semibold tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring", !c.n && "hover:bg-foreground/5", w?.thin && "font-normal text-muted-foreground", Object.keys(at).length > 0 && fits(c.at, at) && "shadow-[inset_0_0_0_2px_var(--muted-foreground)]", is(c.at) && "z-1 shadow-[0_0_0_2px_var(--background),0_0_0_5px_var(--foreground)]")}>{c.n ? <span className="@container-size absolute inset-0"><span className="flex size-full items-center justify-center gap-2.5 p-2">{said && <span className="shrink-0">{said}</span>}
+          {/* side by side, as many whole ones as there is room for (the next wraps out of sight); in a narrow cell, the first three as a stack */}
+          <span aria-hidden className="flex h-full max-h-28 min-w-0 content-start overflow-hidden @[150px]:flex-wrap @[150px]:gap-1">{examples(g.seen.filter(t => fits(t.at, c.at)), FEW).map((t, i) => <span key={t.id} style={{ zIndex: FEW - i }} className={cn("relative aspect-[9/16] h-full shrink-0 overflow-hidden rounded-md ring-1 ring-background", i > 0 && "-ml-[calc(100cqh*.5625-15px)] @[150px]:ml-0", i > 2 && "@max-[150px]:hidden")}><Shot cut={t} className="size-full" /></span>)}</span></span></span> : said || <i className="size-1 rounded-full bg-foreground/25" />}</button> })}</div></section>
     <Close key={JSON.stringify(at)} lost={unsorted(source, view)} source={source} mine={mine} l={g.seen.filter(t => fits(t.at, at))} at={at} setAt={setAt} onOpen={onOpen} by={by} foot={foot} /></div>
 }
 
-const SOME = 9
+const SOME = 9, /** the most a cell shows of what is in it */ FEW = 6
 /** Whatever is picked, up close: how much of it there is, what it is made of, when, and the videos themselves. */
 function Close({ source, lost, mine, l, at, setAt, onOpen, by, foot }: { by?: By; foot?: ReactNode; source: Source; /** how many have no place in the matrix as it is */ lost: number; mine: boolean; l: Thing[]; at: Spot; setAt: (s: Spot) => void; onOpen: (project: string) => void }) {
   const { factors } = source, [many, setMany] = useState(SOME), from = new Set(l.map(t => t.from)), keys = Object.keys(at), one = keys.length === 1 ? factors.find(f => f.id === keys[0])?.values.find(v => v.id === at[keys[0]])?.means : undefined
